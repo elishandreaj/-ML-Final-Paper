@@ -1,0 +1,640 @@
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{makecell}
+\usepackage{placeins}
+\usepackage{longtable}
+\usepackage{pdflscape}
+\usepackage{subcaption} 
+
+\titleformat{\subsubsection}
+{\normalfont\normalsize\bfseries}
+{\thesubsubsection}
+{1em}
+{}
+
+\newcommand{\AuthorOne}{Elisha Andrea Jimenea}
+\newcommand{\AuthorTwo}{Daniella Pailden}
+\newcommand{\AuthorThree}{Shaina Marie Talisay}
+\newcommand{\AuthorFour}{Ara Ambita}
+
+\newcommand{\EmailOne}{egjimenea@up.edu.ph}
+\newcommand{\EmailTwo}{dlpailden@up.edu.ph}
+\newcommand{\EmailThree}{sdtalisay@up.edu.ph}
+\newcommand{\EmailFour}{aeambita@up.edu.ph}
+
+% ---------------------------------------------------------------
+
+\begin{document}
+
+\title{Daily River Water Level Estimation in Selected Metro Manila Cities Using Machine Learning Regression Models}
+
+\titlerunning{Daily River Water Level Estimation}
+
+\author{
+  \AuthorOne\inst{1} \and
+  \AuthorTwo\inst{1} \and
+  \AuthorThree\inst{1} \and
+  \AuthorFour\inst{1}
+}
+
+\authorrunning{Jimenea, Pailden, Talisay, and Ambita}
+
+\institute{
+  University of the Philippines Visayas, Miagao, Iloilo 5023 \\
+  \email{\EmailOne, \EmailTwo, \EmailThree, \EmailFour} \\
+}
+
+\maketitle
+
+\footnotetext{Dataset Link: \url{https://www.kaggle.com/datasets/denvermagtibay/metro-manila-flood-prediction-20162020-daily}}
+\footnotetext{GitHub Link: \url{https://github.com/elishandreaj/-ML-Daily-River-Water-Level-Estimation}}
+
+% ---------------------------------------------------------------
+\begin{abstract}
+Accurate estimation of daily river water levels supports flood preparedness and water resource management in flood-prone urban areas. This study evaluates machine learning regression models for estimating daily river water levels in four Metro Manila cities (Quezon City, Marikina, Pasig, and Manila), using a public daily dataset spanning 2016 to 2020 (n = 7,308). Eight regression models are compared, including ordinary least squares, Ridge, Lasso, ElasticNet, Random Forest, Gradient Boosting, HistGradientBoosting, and XGBoost, alongside city-mean and global-mean baselines. Seven feature configurations are evaluated, progressing from a single-feature rainfall-only baseline to a 48-feature configuration with engineered lag, rolling-window, calendar, and interaction features. A chronological train-validation-test split (2016 to 2018, 2019, and 2020) is used, with model selection based on validation Mean Squared Error and final evaluation reserved for the test set. No configuration meaningfully outperforms the rainfall-only baseline (validation MSE varies by under 0.004 across configurations), and permutation importance confirms that same-day rainfall accounts for nearly all predictive signals. The best model systematically underpredicts on high-water days (89.1\% underprediction rate), and a weighted-regression diagnostic confirms this failure is structural rather than tunable. The predictive ceiling on this dataset is consistent with information limits in the available environmental predictors. 
+
+ 
+\keywords{Water level estimation \and Machine learning regression \and Feature engineering \and Flood-related modeling \and Metro Manila}
+\end{abstract}
+
+\clearpage
+% ===============================================================
+\section{Introduction}
+% ===============================================================
+
+\subsection{Overview}
+
+Flooding is one of the most destructive and frequent natural hazards in Southeast Asia, with the Philippines among the most severely affected countries in the region~\cite{Jha2012}. The National Capital Region (Metro Manila) experiences chronic and severe flooding each year, particularly during the wet season from June to November. Its geographic configuration---characterized by low-lying areas in the Pasig River and Marikina River basins and coastal exposure along Manila Bay---renders cities such as Marikina, Pasig, Manila, and Quezon City highly susceptible to river overflow and pluvial flooding~\cite{Lagmay2017a}.
+ 
+Early warning and preparedness for urban flooding depend on accurate and timely characterization of river water levels. Traditional physically-based hydrodynamic models require detailed topographic surveys, calibrated channel geometry, and significant computational resources that may not be readily available in data-scarce environments. Machine learning approaches have emerged as data-driven alternatives that can learn nonlinear relationships between hydrometeorological inputs and water-level observations without requiring explicit physical parameterization~\cite{Mosavi2018}.
+ 
+While the literature on machine learning for flood prediction has grown substantially, most studies focus on flood classification rather than the continuous estimation of water levels~\cite{Tehrany2014}. Continuous estimation is often of direct interest to emergency response and infrastructure planning, where quantitative water-level thresholds---not binary event indicators---are required. In addition, many published approaches concentrate on single-station analyses, limiting generalizability across heterogeneous urban environments.
+ 
+This study addresses these gaps by developing and systematically evaluating machine learning regression models for daily river water-level estimation across four Metro Manila cities concurrently. A publicly available daily dataset spanning five years (2016--2020) is used, and the contribution of progressive feature engineering---from a single-feature rainfall baseline to 48 engineered features---is examined across eight model families. A weighted-regression diagnostic further examines whether increasing the importance of high-water observations during training improves estimation in high water levels.
+
+\subsection{Problem Definition}
+
+Given daily observations of rainfall (mm), soil moisture (\%), elevation (m), and city location for four Metro Manila cities over a five-year period, the task is to estimate the corresponding daily river water level (m) as a continuous regression target.
+
+\subsection{Objectives}
+
+The general objective is to develop and evaluate machine learning regression models for estimating daily river water levels in selected Metro Manila cities. The specific objectives are: 
+
+\begin{enumerate}
+  \item To assess the effectiveness of machine learning regression models in estimating daily river water levels in selected Metro Manila cities;
+  \item To determine whether lag-based and engineered hydrometeorological features improve river water level prediction;
+  \item To compare performance of regularized linear models and tree-based ensemble models using standard regression metrics; and
+  \item To examine model performance on high-water observations via a weighted regression diagnostic
+\end{enumerate}
+
+\subsection{Scope and Limitations}
+This study is limited to daily observations from four Metro Manila cities (Quezon City, Marikina, Pasig, and Manila) over 2016--2020. Daily water level is modeled as a continuous regression target; binary flood occurrence is not predicted. Because the implementation uses same-day observations, the model is best interpreted as a daily water-level estimation model rather than a forward-looking forecasting system. The binary flood occurrence label is excluded from all model inputs to prevent target leakage, as it is derived from threshold-based rules on the water-level variable.
+\subsection{Hypotheses}
+The following hypotheses are derived directly from the reviewed literature and the design of the methodology. Each is stated as a testable expectation prior to model training and evaluation.
+ 
+\begin{enumerate}
+ 
+  \item \textbf{H1 (Temporal lag and rolling features will improve water-level estimation over same-day observations alone.)} Kratzert et al.~\cite{Kratzert2018} demonstrate that incorporating historical rainfall over multiple temporal windows substantially improves data-driven runoff prediction, and Brocca et al.~\cite{Brocca2010} identify antecedent soil moisture as a relevant proxy for catchment storage state. The methodology operationalises this by adding 14- and 30-day lag features (EXP\_2) and 7-, 14-, and 30-day rolling means and sums (EXP\_3) of rainfall, water level, and soil moisture. We therefore expect that EXP\_3 will produce meaningfully lower validation MSE than EXP\_0 (rainfall only) and EXP\_1 (same-day observations).
+ 
+  \item \textbf{H2 (Ensemble tree-based models will outperform regularized linear models.)} Mosavi et al.~\cite{Mosavi2018} report that ensemble methods---random forest and gradient boosting---are the most commonly identified top performers across flood and water-level prediction tasks, and Khosravi et al.~\cite{Khosravi2018} find tree-based ensembles consistently competitive with or superior to linear alternatives. The methodology includes Gradient Boosting, Random Forest, HistGradientBoosting, and XGBoost alongside Ridge, Lasso, and ElasticNet, all tuned with \texttt{RandomizedSearchCV} ($n\_\text{iter}=20$) on a \texttt{PredefinedSplit} validation fold. We expect the best tree-based model to achieve lower validation MSE than the best regularized linear model across the majority of feature configurations.
+ 
+  \item \textbf{H3 (Same-day rainfall will dominate predictive signal, and additional features will provide only marginal benefit.)} Haraguchi et al.~\cite{Haraguchi2019} find that, for Metro Manila flood prediction, a rainfall-only model accounts for the majority of predictive performance available from local environmental variables, with additional variables providing only modest gains. Panfilova et al.~\cite{Panfilova2024} similarly report a low accuracy ceiling on a Metro Manila flood dataset with a comparable feature footprint, attributing it to the absence of catchment-descriptive variables. Given that the dataset used in this study is limited to the same types of local environmental observations (rainfall, soil moisture, elevation), we expect the marginal improvement from feature engineering to be limited: validation MSE across all seven configurations (EXP\_0 through EXP\_6) is expected to vary by less than 0.05 units, with same-day \texttt{Rainfall\_mm} emerging as the dominant predictor in permutation importance analysis.
+ 
+\end{enumerate}
+% ===============================================================
+\subsection{Related Work}
+
+\subsubsection{Machine Learning for Flood and Water-Level Modeling}
+
+Mosavi et al.~\cite{Mosavi2018} provide a comprehensive review of flood prediction using machine learning, surveying applications spanning flood susceptibility mapping, flood occurrence classification, and water-level or discharge regression. Their review identifies ensemble methods (random forest, gradient boosting) and, in data-rich settings, recurrent neural network architectures as the methods most commonly reported to outperform classical linear models.
+ 
+Tehrany et al.~\cite{Tehrany2014} develop ensemble support vector machine classifiers for flood susceptibility mapping, demonstrating performance gains over individual classifiers. Khosravi et al.~\cite{Khosravi2018} compare multi-criteria decision-making approaches with machine learning methods for flood susceptibility, finding tree-based ensembles consistently competitive. Continuous water-level regression has received comparatively less attention in the literature using publicly available datasets.
+ 
+\subsubsection{Feature Engineering for Hydrological Models}
+ 
+Kratzert et al.~\cite{Kratzert2018} demonstrate that incorporating historical rainfall accumulations over multiple temporal windows substantially improves runoff prediction, particularly when used as inputs to LSTM networks. Soil moisture, as a proxy for catchment storage capacity, has been identified as a relevant explanatory variable for peak discharge and water-level estimation~\cite{Brocca2010}. Cyclic encodings---sine and cosine transformations of date variables---are commonly used to preserve numerical continuity between adjacent calendar periods such as December and January.
+ 
+\subsubsection{Flood Prediction in Metro Manila}
+ 
+Lagmay et al.~\cite{Lagmay2017a} document the operational use of rainfall forecasts combined with hydrological models for flood early warning in the Philippines. Complementary hydrodynamic work by Lagmay et al.~\cite{Lagmay2017b}, using LiDAR-derived topography and physics-based flood simulations, demonstrates that local street-level flood dynamics in Metro Manila are governed substantially by site-specific catchment geometry, road-channel elevation profiles, and drainage culvert capacity. Their analysis indicates that hydrologically meaningful variation in water level operates at spatial scales finer than the city-level aggregation available in typical machine learning datasets.
+ 
+Haraguchi et al.~\cite{Haraguchi2019} applied machine learning to binary flood-occurrence prediction in Metro Manila using satellite rainfall, MODIS vegetation indices, and a binary tropical-cyclone indicator. A rainfall-only baseline achieves 69\% accuracy and 20\% precision; a model combining rainfall with tropical-cyclone status reaches 88\% accuracy. The authors conclude that the most informative additional variable is a binary synoptic-scale meteorological indicator rather than local environmental proxies.
+ 
+Panfilova et al.~\cite{Panfilova2024} applied Deep Neural Networks with genetic-algorithm hyperparameter optimization to the AEGIS Metro Manila flood dataset. On a nine-class flood-height classification task using features comparable to those in the present study, they report a peak accuracy of approximately 0.39, attributing this limitation to the absence of catchment-descriptive variables. The same authors achieved an accuracy of approximately 0.98 on a comparable task in Ibadan, Nigeria, where richer topographic and hydrological features were available. This contrast provides direct empirical support for the inference that incorporating catchment-descriptive features substantially improves predictive performance on Metro Manila flood tasks.
+% ===============================================================
+\section{Methodology}
+\subsection{Dataset Description}
+ 
+The dataset is the publicly available Metro Manila Flood Prediction 2016--2020 Daily dataset~\cite{Magtibay2023a}, comprising 7,308 daily observations across four Metro Manila cities (Quezon City, Marikina, Pasig, and Manila), with each city contributing 1,827 records from January 1, 2016 to December 31, 2020. No missing values are present in any column.
+ 
+Variables include: \textit{Date} (daily, 2016--2020), \textit{Location} (city name), \textit{Rainfall\_mm} (daily accumulation in mm), \textit{WaterLevel\_m} (regression target, in m), \textit{SoilMoisture\_pct} (\%), \textit{Elevation\_m} (constant per city), and \textit{FloodOccurrence} (binary; excluded from all model inputs to prevent target leakage).
+ 
+Descriptive statistics for the continuous variables are presented in Table~\ref{tab:desc}. The target variable has a mean of 1.27~m and a standard deviation of 0.90~m. The distribution is right-skewed, with the 75th percentile at 1.80~m and a maximum of 6.40~m recorded in Marikina.
+ 
+\begin{table}[htbp]
+\caption{Descriptive statistics for dataset variables ($n = 7{,}308$).}
+\label{tab:desc}
+\centering
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Variable} & \textbf{Mean} & \textbf{Std} & \textbf{Min} & \textbf{Median} & \textbf{Max} \\
+\midrule
+Rainfall\_mm      & 10.05 & 7.10  & 0.10 & 8.40  & 52.70 \\
+WaterLevel\_m     & 1.27  & 0.90  & 0.50 & 1.00  & 6.40  \\
+SoilMoisture\_pct & 15.18 & 5.99  & 5.00 & 14.90 & 39.70 \\
+Elevation\_m      & 17.00 & 15.56 & 5.00 & 10.00 & 43.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+ 
+Per-city summary statistics are shown in Table~\ref{tab:city}. Mean water levels are nearly identical across all four cities (1.25--1.28~m), indicating that city identity carries limited information for distinguishing typical water-level conditions. The binary flood occurrence rate is approximately 1.8\% (132 out of 7,308 observations). The dataset is a publicly compiled Kaggle resource without published documentation of how the daily values were derived, validated, or curated.
+ 
+\begin{table}[htbp]
+\caption{Per-city summary statistics for the target variable and rainfall.}
+\label{tab:city}
+\centering
+\begin{tabular}{lcccc}
+\toprule
+\textbf{City} & \textbf{Elevation (m)} & \textbf{WL Mean (m)} & \textbf{WL Max (m)} & \textbf{Rain Mean (mm)} \\
+\midrule
+Manila      & 5  & 1.27 & 5.6 & 9.91  \\
+Marikina    & 15 & 1.26 & 6.4 & 9.99  \\
+Pasig       & 5  & 1.25 & 5.1 & 10.00 \\
+Quezon City & 43 & 1.28 & 6.3 & 10.31 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Data Visualization}
+To better understand the characteristics and distributions of the dataset variables, exploratory visualizations were performed prior to preprocessing and model training. Visual analysis was conducted to identify trends, variability, skewness, and relationships among the features used for prediction.
+
+Figure~\ref{fig:distribution} presents the distributions of the major numerical variables. Rainfall values exhibit a right-skewed distribution, with most observations concentrated at lower rainfall levels and fewer extreme rainfall events. Water level values also show right-skewness, consistent with the descriptive statistics presented in Table 1, where occasional high-water observations produce a long tail. Soil moisture values are more evenly distributed around the mean, while elevation contains only a small number of unique values because elevation is constant for each city.
+
+\begin{figure}[h]
+    \centering
+    
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/rainfall.png}
+        \caption{Distribution of Rainfall$_{mm}$}
+        \label{fig:rainfall}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/waterlevel.png}
+        \caption{Distribution of WaterLevel$_{m}$}
+        \label{fig:waterlevel}
+    \end{subfigure}
+    \vspace{0.5cm}
+
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/soilmoisture.png}
+        \caption{Distribution of SoilMoisture$_{pct}$}
+        \label{fig:soilmoisture}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/elevation.png}
+        \caption{Distribution of Elevation$_{m}$}
+        \label{fig:elevation}
+    \end{subfigure}
+
+    \caption{Distribution of Variables}
+    \label{fig:distribution}
+\end{figure}
+
+Figure~\ref{fig:correlation} illustrates the correlation matrix among numerical variables. Rainfall and soil moisture exhibit positive relationships with water level, indicating their potential usefulness as predictive features. Elevation shows comparatively weaker association because values remain constant within each city.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/correlation.png}
+    \caption{Correlation Matrix among Variables}
+    \label{fig:correlation}
+\end{figure}
+
+Figure~\ref{fig:timeseries} shows water-level observations over time from 2016–2020. Temporal fluctuations and intermittent peaks can be observed, suggesting periods of elevated flood-related activity. These patterns support the use of lag-based and rolling-window feature engineering approaches.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/timeseries.png}
+    \caption{Water Level Across Time (2016-2020)}
+    \label{fig:timeseries}
+\end{figure}
+ 
+\subsection{Chronological Train-Validation-Test Split}
+ 
+To preserve temporal ordering and prevent leakage, the dataset was partitioned chronologically: training set (2016--2018, $n = 4{,}384$), validation set (2019, $n = 1{,}460$), and test set (2020, $n = 1{,}464$). No shuffling was applied. All lag and rolling-window features were computed within each city group using only past observations.
+ 
+\subsection{Preprocessing}
+ 
+The following steps were applied: (1) date conversion to Python datetime objects; (2) sorting by city and date; (3) verification of zero missing values; (4) one-hot encoding of city names (\texttt{drop\_first=True}) to produce three binary indicator columns; and (5) exclusion of \texttt{FloodOccurrence}. A log-transformation of the target, $\log(1 + y)$, was additionally evaluated for each configuration.
+ 
+\subsection{Feature Engineering}
+ 
+Seven experimental feature configurations were designed to progressively evaluate the contribution of different feature groups. All lag- and rolling-window features were computed within each city group with appropriate shifting to prevent leakage.
+ 
+\textbf{Experiment configurations:}
+\begin{itemize}
+  \item \textbf{EXP\_0} (Rainfall Only): Uses only same-day \texttt{Rainfall\_mm}. Minimum-feature reference.
+  \item \textbf{EXP\_1} (Baseline): Original variables (\texttt{Rainfall\_mm}, \texttt{SoilMoisture\_pct}, \texttt{Elevation\_m}, location encoding).
+  \item \textbf{EXP\_2} (Required Lags): Adds 14- and 30-day lags of rainfall, water level, and soil moisture to EXP\_1.
+  \item \textbf{EXP\_3} (Lags + Rolling): Extends EXP\_2 with 7-, 14-, and 30-day rolling means and sums.
+  \item \textbf{EXP\_4} (Lags, Rolling, Lag-Change): Extends EXP\_3 with lag-difference features.
+  \item \textbf{EXP\_5} (Calendar and Interactions): Extends EXP\_4 with calendar features, cyclic encodings, and interaction terms.
+  \item \textbf{EXP\_6} (No Geography): EXP\_5 with location and elevation features removed.
+\end{itemize}
+ 
+\textbf{Cyclic calendar encodings:}
+\[
+\text{Month\_sin} = \sin\!\left(\tfrac{2\pi \cdot \text{Month}}{12}\right), \quad
+\text{Month\_cos} = \cos\!\left(\tfrac{2\pi \cdot \text{Month}}{12}\right)
+\]
+and analogously for day-of-year with period 365.
+ 
+\textbf{Lag features:} For each city and each variable $X \in \{\text{Rainfall\_mm, WaterLevel\_m, SoilMoisture\_pct}\}$, lag values at $k \in \{14, 30\}$ days:
+\[X_{\text{lag}_k}(t) = X(t - k)\]
+ 
+\textbf{Rolling-window features:} Over windows $w \in \{7, 14, 30\}$ days, using a one-step shift:
+\[X_{\text{roll}_w}(t) = \frac{1}{w}\sum_{i=1}^{w}X(t - i)\]
+ 
+\textbf{Lag-change features:}
+\[\Delta_{14,30}\,X(t) = X_{\text{lag}_{14}}(t) - X_{\text{lag}_{30}}(t)\]
+ 
+Interaction and nonlinear features in EXP\_5 and EXP\_6 include: \texttt{Rain\_x\_Soil} ($\text{Rainfall} \times \text{SoilMoisture}$), \texttt{Rain\_div\_Elevation}, \texttt{Soil\_x\_Elevation}, \texttt{Rain\_roll30\_x\_Soil\_roll30}, \texttt{Rainfall\_sq}, \texttt{SoilMoisture\_sq}, and lag-based interaction terms between rainfall, soil moisture, and lagged water level.
+ 
+\subsection{Models}
+ 
+\textbf{Baseline models:} Train Mean (predicts the training-set mean for all observations) and City Mean (predicts per-city training-set mean).
+ 
+\textbf{Regularized linear models} (all fit within a \texttt{StandardScaler} pipeline): Linear Regression (OLS); Ridge ($\alpha \in \{0.01, 0.1, 1, 10, 100, 500\}$, grid search); Lasso ($\alpha$ tuned over nine values from $10^{-5}$ to $0.1$, grid search); ElasticNet ($\alpha$ and $\ell_1$-ratio jointly tuned, grid search).
+ 
+\textbf{Tree-based ensemble models} (all tuned via \texttt{RandomizedSearchCV}, $n\_\text{iter}=20$): Random Forest; Gradient Boosting (scikit-learn); Histogram-based Gradient Boosting; XGBoost~\cite{Chen2016} (extreme gradient boosting with L1 and L2 leaf-weight regularization).
+ 
+For all models, hyperparameter selection used a \texttt{PredefinedSplit} so that 2019 served as the only validation fold. Best parameters were selected exclusively against validation MSE; test-set metrics were not consulted during model selection.
+ 
+\subsection{Evaluation Metrics}
+ 
+Model performance was assessed using four standard regression metrics on both the validation set (2019) and test set (2020):
+\[
+\text{MAE} = \frac{1}{n}\sum_i|y_i - \hat{y}_i|, \quad
+\text{MSE} = \frac{1}{n}\sum_i(y_i - \hat{y}_i)^2, \quad
+\text{RMSE} = \sqrt{\text{MSE}}, \quad
+R^2 = 1 - \frac{\sum_i(y_i-\hat{y}_i)^2}{\sum_i(y_i-\bar{y})^2}
+\]
+MSE was selected as the primary criterion for model selection due to its higher sensitivity to large errors, which are of particular concern in flood-related applications.
+ 
+\subsection{Weighted-Regression Diagnostic}
+ 
+To assess whether high-water performance could be improved by increasing the training-time importance of such observations, training observations at or above the 75th percentile of water level (computed from training data only) were assigned a sample weight $w \in \{1.0, 2.0, 3.0, 5.0, 8.0\}$, with $w = 1.0$ corresponding to no reweighting. The best weight multiplier was selected using validation high-water MSE. The validation and test high-water thresholds were fixed from training-set quantiles to prevent test-set information from contaminating the evaluation. The selected weighted model was then evaluated on the test set, with metrics decomposed by water-level group.
+
+% ===============================================================
+\section{Results}
+% ===============================================================
+
+\subsection{Baseline Performance and Aggregate Model Comparison}
+ 
+The Train Mean baseline achieved a Test MSE of 0.839 and a Test $R^2 \approx 0$. While the City Mean baseline achieved a Test MSE $= 0.8400$ and a Test $R^2 \approx 0$. The near-zero $R^2$ values confirm that the mean-prediction strategy captures no meaningful variation in daily water levels. These values serve as the performance floor for all subsequent models.
+ 
+Across the 112 model--experiment combinations, all configurations improved substantially over these baselines, with validation MSE values clustered within a narrow range. The top ten results ranked by validation MSE are summarized in Table~\ref{tab:top10}. For readability, the summarized table reports only selected key metrics used for model comparison, while the complete set of validation and test metrics is provided in Appendix~\ref{app:full-model-results}.
+ 
+\begin{table}[htbp]
+\caption{Top ten validation-selected models ranked by validation MSE.}
+\label{tab:top10}
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrrrr}
+\toprule
+\textbf{Experiment} & \textbf{Model} & \textbf{\#Features} & \textbf{Val MSE} & \textbf{Val RMSE} & \textbf{Test MSE} & \textbf{Test RMSE} & \textbf{Test $R^2$} \\
+\midrule
+EXP\_4 & \makecell[l]{Gradient\\Boosting} & 27 & 0.5529 & 0.7436 & 0.5325 & 0.7298 & 0.365 \\
+EXP\_0 & \makecell[l]{Gradient\\Boosting} &  1 & 0.5532 & 0.7438 & 0.5185 & 0.7201 & 0.382 \\
+EXP\_2 & \makecell[l]{Gradient\\Boosting} & 12 & 0.5538 & 0.7442 & 0.5245 & 0.7242 & 0.375 \\
+EXP\_3 & \makecell[l]{Gradient\\Boosting} & 24 & 0.5544 & 0.7446 & 0.5231 & 0.7232 & 0.377 \\
+EXP\_3 & XGBoost & 24 & 0.5549 & 0.7449 & 0.5248 & 0.7244 & 0.375 \\
+EXP\_4 & XGBoost & 27 & 0.5549 & 0.7449 & 0.5247 & 0.7244 & 0.375 \\
+EXP\_2 & XGBoost & 12 & 0.5550 & 0.7450 & 0.5253 & 0.7248 & 0.374 \\
+EXP\_0 & XGBoost &  1 & 0.5550 & 0.7450 & 0.5233 & 0.7234 & 0.376 \\
+EXP\_1 & \makecell[l]{Gradient\\Boosting} &  6 & 0.5554 & 0.7452 & 0.5202 & 0.7213 & 0.380 \\
+EXP\_5 & \makecell[l]{Gradient\\Boosting} & 48 & 0.5556 & 0.7454 & 0.5251 & 0.7247 & 0.374 \\
+\bottomrule
+\end{tabular}
+\end{table}
+ 
+Several observations were noted from this comparison. First, Gradient Boosting and XGBoost dominated the ranking across all feature configurations, with no linear model appearing in the top 10. Second, the performance differences across the top 10 models were extremely narrow: validation MSE ranged only from 0.5529 to 0.5556, and test RMSE ranged from 0.7298 to 0.7247. Third, and notably, the addition of extensive feature engineering, from 1 feature (Rainfall Only) up to 48 features (Calendar Interactions), yielded no substantial improvement in predictive accuracy. Log-transformed variants uniformly underperformed their untransformed counterparts. 
+ 
+\subsection{Sensitivity to Lag Choice}
+ 
+An experiment was also conducted to assess whether any individual lag value from $\{1, 3, 7, 14, 21, 30\}$ days have a measurable advantage when included as the sole lag feature alongside the original variables. Across all six lag values and four regularized linear models, validation MSE varied within a 0.002 range (0.5590 to 0.5606). Performance is essentially insensitive to lag choice within this range. Full tabulated results are provided in Appendix~\ref{app:full-lag-results}
+
+\subsection{Gradient Boosting Model Performance}
+
+The model selected by lowest validation MSE was a Gradient Boosting regressor trained on the Lags + Rolling + Changes feature set (EXP\_4), comprising 27 engineered features without log transformation. Optimal hyperparameters, identified using grid search were: \texttt{subsample = 0.9}, \texttt{n\_estimators = 100}, \texttt{min\_samples\_leaf = 8}, \texttt{max\_depth = 4}, and \texttt{learning\_rate = 0.05}. 
+
+Relative to the train mean baseline, the model reduced test RMSE by approximately 0.1863 m, from 0.9161 m to 0.7298 m, and improved $R^2$ from near zero to 0.365. However, it is notable that a Gradient Boosting model trained on only the single rainfall feature (EXP\_0) achieved a test RMSE of 0.7201 m and $R^2$ of 0.3821, marginally outperforming the validation-selected model.
+
+The actual versus predicted scatterplot shown in Figure~\ref{fig:gb4-scatterplot} reveals two important structural characteristics of model error. At lower water levels, below approximately 1.5 m, predictions cluster tightly around the line, indicating reasonable accuracy in the common operating range. However at higher water levels, the model consistently underpredicts observed values, with predicted levels remaining largely below 4 m even when actual levels exceeded 6 m. This motivates the high-water and weighted regression analysis presented in Section 4.5.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.40\textwidth]{figures/GB4Scatterplot.jpg}
+    \caption{Actual versus predicted water levels for the selected Gradient Boosting model using the Lags + Rolling + Changes feature set.}
+    \label{fig:gb4-scatterplot}
+\end{figure}
+
+\FloatBarrier
+ 
+\subsection{City-Level and High-Water Error Analysis}
+
+\begin{table}[htbp]
+\caption{Test error metrics of the selected model by city.}
+\label{tab:test-metrics-by-city}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{City} & \textbf{Test MSE} & \textbf{Test RMSE} & \textbf{Test MAE} \\
+\midrule
+Pasig        & 0.4952 & 0.7037 & 0.5581 \\
+Manila       & 0.5281 & 0.7267 & 0.5800 \\
+Marikina     & 0.5292 & 0.7275 & 0.5737 \\
+Quezon City  & 0.5776 & 0.7600 & 0.5931 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Performance was consistent across cities, with test RMSE spanning a narrow range of 0.7037 to 0.7600 m. Pasig yielded the lowest error, while Quezon City produced the highest. The moderate variation across locations may reflect differences in hydrological complexity, catchment characteristics, and the frequency of extreme flood events. The per-city time series plots in Figure~\ref{fig:city-time-plots} provide a temporal view of prediction quality throughout the test year.
+
+\begin{figure}[!htbp]
+    \centering
+
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/pasig.jpg}
+        \small Pasig
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/manila.jpg}
+        \small Manila
+    \end{minipage}
+
+    \vspace{0.3cm}
+
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/marikina.jpg}
+        \small Marikina
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/quezon.jpg}
+        \small Quezon City
+    \end{minipage}
+
+    \caption{Actual versus predicted daily water levels for the 2020 test period across all four cities.}
+    \label{fig:city-time-plots}
+\end{figure}
+
+The time series plots shows that the model reliably tracks the general wet-season pattern, with water levels from June through October, and captures many moderate-level fluctuations. However, sharp and high water level peaks, particularly prominent in Marikina, where water levels exceeding 6 m were observed on multiple occasions, were substantially underpredicted in magnitude.
+
+Another experimentation was done where test predictions were partitioned by water-level magnitude and then analyzed. Defining ``high water'' as observations at or above the training-set 75th percentile, equivalent to 1.80 m, the GB primary model exhibited substantially worse performance on the high-water subset, as shown in Table~\ref{tab:highwater}.
+
+\begin{table}[htbp]
+\caption{Error decomposition by water-level group for the unweighted GB (EXP\_4) model on the 2020 test set.}
+\label{tab:highwater}
+\centering
+\begin{tabular}{lcccccl}
+\toprule
+\textbf{Group} & $\boldsymbol{n}$ & \textbf{Act.\ mean (m)} & \textbf{Pred.\ mean (m)} & \textbf{MAE} & \textbf{RMSE} & \textbf{Underpr.\ rate} \\
+\midrule
+High water ($\geq 1.80$~m) & 376  & 2.56 & 1.73 & 0.96 & 1.12 & 89.1\% \\
+Lower water ($< 1.80$~m)   & 1088 & 0.83 & 1.11 & 0.44 & 0.53 & 24.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On high-water-level test days, the model underpredicted by an average of 0.8308 m in 89.1\% of cases. RMSE was more than twice as large on the high-water subset compared with the low-water subset, indicating a systematic underprediction bias in the high-water range, which is particularly important for flood-related monitoring.
+
+
+\FloatBarrier
+
+ 
+\subsection{Weighted-Regression}
+ 
+The primary model architecture (Gradient Boosting on EXP\_4) was retrained using sample weights. Results are presented in Table~\ref{tab:weighted}.
+ 
+\begin{table}[htbp]
+\caption{Weighted-regression experiment results.}
+\label{tab:weighted}
+\centering
+\small
+\begin{tabular}{ccccccc}
+\toprule
+$\boldsymbol{w}$ & \textbf{Val MSE} & \textbf{Val Hi-MSE} & \textbf{Test MSE} & \textbf{Test Hi-MSE} & \textbf{Test Hi-$R^2$} & \textbf{Test Hi-Underpr.} \\
+\midrule
+1.0 & 0.5529 & 1.1654 & 0.5325 & 1.2522 & $-1.1789$ & 89.1\% \\
+2.0 & 0.5778 & 0.9084 & 0.5601 & 0.9944 & $-0.7303$ & 86.4\% \\
+3.0 & 0.6226 & 0.7788 & 0.6045 & 0.8685 & $-0.5113$ & 83.0\% \\
+5.0 & 0.7088 & 0.6422 & 0.6995 & 0.7248 & $-0.2612$ & 77.1\% \\
+8.0 & 0.8045 & 0.5401 & 0.8156 & 0.6291 & $-0.0948$ & 71.3\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+ 
+Increasing the high-water weight reduces high-water test MSE (from 1.25 at $w = 1.0$ to 0.63 at $w = 8.0$), while increasing overall test MSE (from 0.53 to 0.82, a 54\% increase). This reduction is achieved through an upward shift in the predicted high-water mean (from 1.73 to 2.20~m) rather than capture of additional predictive structure. Notably, even at the highest evaluated weight of 8.0, the weighted model's high-water $R^2$ remained negative, $-0.095$, indicating that the model still failed to explain variance in water levels during flood events better than a simple mean prediction of high-water observations. This persistent limitation reflects the challenge of predicting extreme hydrological events from the available feature set.
+ 
+\subsection{Feature Importance}
+ 
+Permutation importance was computed on the test set for the selected model (Gradient Boosting on EXP\_4, $n\_\text{repeats} = 10$). Top results are shown in Table~\ref{tab:perm}.
+ 
+\begin{table}[htbp]
+\caption{Permutation importance of top features on the 2020 test set ($n\_\text{repeats} = 10$).}
+\label{tab:perm}
+\centering
+\begin{tabular}{clcc}
+\toprule
+\textbf{Rank} & \textbf{Feature} & \textbf{Mean MSE increase} & \textbf{Std} \\
+\midrule
+1 & Rainfall\_mm               & 0.6179 & 0.030 \\
+2 & WaterLevel\_lag14          & 0.0009 & 0.001 \\
+3 & WaterLevel\_roll30\_mean   & 0.0009 & 0.001 \\
+4 & SoilMoisture\_roll14\_mean & 0.0006 & 0.001 \\
+5 & Rainfall\_roll30\_mean     & 0.0005 & 0.001 \\
+6 & WaterLevel\_roll14\_mean   & 0.0004 & 0.001 \\
+7 & Rainfall\_lag14\_minus\_lag30 & 0.0003 & 0.001 \\
+8 & Rainfall\_roll7\_sum       & 0.0001 & 0.001 \\
+\bottomrule
+\end{tabular}
+\end{table}
+ 
+Same-day rainfall accounts for nearly all measurable predictive contribution. Shuffling \texttt{Rainfall\_mm} produces a mean test MSE increase of 0.618, whereas shuffling any other feature produces an increase of less than 0.001. These findings are consistent with the earlier observation that single-feature rainfall-only models performed comparably better to the full feature, in the test set.
+
+% ===============================================================
+\section{Conclusion}
+% ===============================================================
+
+This study analyzed machine learning regression models for estimating daily river water levels in four Metro Manila cities using a publicly available five-year hydrometeorological dataset. Eight model architectures and seven feature configurations were compared under a chronological train-validation-test split, with model selection conducted exclusively on the 2019 validation set.
+
+Four key findings were noted. First, all trained models substantially outperformed mean-based baselines, achieving Test $R^2 \approx 0.37$ compared to $\approx 0$ for the baselines. Second, no feature configuration meaningfully outperformed a single-feature rainfall baseline: validation MSE varied by less than 0.004 across configurations from 1 to 48 features, and the rainfall-only configuration achieved the highest Test $R^2$. Third, this result was consistent across model families: regularized linear models and tree-based gradient-boosted models converged within a 0.003 validation MSE range when properly tuned. Permutation importance further confirmed that same-day rainfall accounted for nearly all measurable predictive contribution. Fourth, the selected model underpredicted high-water-level observations in 89.1\% of test cases. A weighted-regression diagnostic confirmed this limitation as a structural high-water failure mode rather than a simple tunable trade-off.
+
+These findings suggest that the main limitation is not the choice of model or feature-engineering method, but the informational content of the environmental predictors available in the dataset. In practical terms, the model may still serve as an automated daily water-level estimation tool using routinely collected rainfall and environmental data. However, its use should be limited to same-day estimation rather than flood early warning, especially because the model showed weak reliability in high-water observations. The study therefore contributes a careful comparative benchmark on a publicly available dataset and characterizes the predictive ceiling that this dataset supports under standard regression methodology.
+
+Further work on this prediction task is likely to benefit more from data-side improvements than from additional model tuning. For example, sub-daily data such as hourly rainfall and water-level measurements would allow models to capture peak rainfall intensity, event duration, and the timing between rainfall, soil saturation, and water-level response. Additional predictors related to upstream and structural conditions, such as upstream gauge readings, tide measurements, drainage conditions, and finer-resolution antecedent precipitation, may also improve performance, as these variables are commonly used in operational forecasting~\cite{Mosavi2018}. Independent ground-truth records would further help verify whether model performance reflects real predictive skill rather than dataset-specific artifacts.
+
+Future research should also extend the task from same-day estimation to forward-looking forecasting. The current model uses same-day observations and is therefore better interpreted as a daily water-level estimation model rather than a true forecast model. A next-day or multi-day forecasting version should be developed using only observations available before the forecast day to better support operational early-warning applications. Future studies may also expand the geographic scope by including additional catchment areas or cities and evaluating model performance on unseen locations. Such spatial validation would help determine whether the learned relationships are transferable beyond the cities included in the present dataset.
+% ===============================================================
+
+\clearpage
+
+% ===============================================================
+\appendix
+\section{Complete Table Results}
+% ===============================================================
+
+\subsection{Full Model Comparison Results}
+\label{app:full-model-results}
+
+Table~\ref{tab:appendix-full-model-results} presents the top model--experiment combinations ranked by validation MSE. The \texttt{Best\_Params} column from the raw output is omitted because the exported values were truncated in the dataframe
+display. The selected Gradient Boosting hyperparameters are reported in the main Results section.
+
+\begin{landscape}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{llcccccccccc}
+\caption{Full model comparison results ranked by validation MSE.}
+\label{tab:appendix-full-model-results}\\
+
+\toprule
+\textbf{Experiment} & \textbf{Model} & \textbf{Log} & \textbf{\#Feat.} &
+\textbf{Val MSE} & \textbf{Val RMSE} & \textbf{Val MAE} & \textbf{Val $R^2$} &
+\textbf{Test MSE} & \textbf{Test RMSE} & \textbf{Test MAE} & \textbf{Test $R^2$} \\
+\midrule
+\endfirsthead
+
+\toprule
+\textbf{Experiment} & \textbf{Model} & \textbf{Log} & \textbf{\#Feat.} &
+\textbf{Val MSE} & \textbf{Val RMSE} & \textbf{Val MAE} & \textbf{Val $R^2$} &
+\textbf{Test MSE} & \textbf{Test RMSE} & \textbf{Test MAE} & \textbf{Test $R^2$} \\
+\midrule
+\endhead
+
+\midrule
+\multicolumn{12}{r}{\textit{Continued on next page}}\\
+\endfoot
+
+\bottomrule
+\endlastfoot
+
+EXP\_4 & Gradient Boosting & False & 27 & 0.552899 & 0.743572 & 0.593662 & 0.341654 & 0.532540 & 0.729754 & 0.576211 & 0.365433 \\
+EXP\_0 & Gradient Boosting & False & 1  & 0.553230 & 0.743794 & 0.594038 & 0.341260 & 0.518517 & 0.720081 & 0.570078 & 0.382143 \\
+EXP\_2 & Gradient Boosting & False & 12 & 0.553825 & 0.744194 & 0.593924 & 0.340551 & 0.524467 & 0.724201 & 0.572857 & 0.375053 \\
+EXP\_3 & Gradient Boosting & False & 24 & 0.554379 & 0.744567 & 0.596415 & 0.339891 & 0.523087 & 0.723248 & 0.571267 & 0.376697 \\
+EXP\_3 & XGBoost & False & 24 & 0.554912 & 0.744924 & 0.598725 & 0.339257 & 0.524769 & 0.724410 & 0.574158 & 0.374693 \\
+EXP\_4 & XGBoost & False & 27 & 0.554944 & 0.744945 & 0.598771 & 0.339219 & 0.524717 & 0.724373 & 0.574151 & 0.374755 \\
+EXP\_2 & XGBoost & False & 12 & 0.555020 & 0.744996 & 0.598532 & 0.339129 & 0.525315 & 0.724786 & 0.574399 & 0.374042 \\
+EXP\_0 & XGBoost & False & 1  & 0.555026 & 0.745001 & 0.598126 & 0.339121 & 0.523260 & 0.723367 & 0.573504 & 0.376491 \\
+EXP\_1 & Gradient Boosting & False & 6  & 0.555351 & 0.745219 & 0.595223 & 0.338734 & 0.520243 & 0.721279 & 0.570624 & 0.380086 \\
+EXP\_5 & Gradient Boosting & False & 48 & 0.555554 & 0.745355 & 0.593680 & 0.338492 & 0.525136 & 0.724663 & 0.571597 & 0.374255 \\
+EXP\_5 & Lasso & False & 48 & 0.555799 & 0.745520 & 0.597044 & 0.338200 & 0.515635 & 0.718077 & 0.570319 & 0.385577 \\
+EXP\_6 & Lasso & False & 42 & 0.555837 & 0.745544 & 0.597048 & 0.338156 & 0.515614 & 0.718062 & 0.570305 & 0.385602 \\
+EXP\_3 & Random Forest & False & 24 & 0.556267 & 0.745833 & 0.596472 & 0.337644 & 0.528559 & 0.727020 & 0.574479 & 0.370177 \\
+EXP\_1 & XGBoost & False & 6  & 0.556318 & 0.745867 & 0.599087 & 0.337583 & 0.524102 & 0.723949 & 0.573836 & 0.375488 \\
+EXP\_6 & Gradient Boosting & False & 42 & 0.556680 & 0.746110 & 0.594717 & 0.337152 & 0.520656 & 0.721565 & 0.569569 & 0.379594 \\
+EXP\_5 & ElasticNet & False & 48 & 0.557046 & 0.746355 & 0.595382 & 0.336716 & 0.516229 & 0.718490 & 0.568509 & 0.384870 \\
+EXP\_6 & ElasticNet & False & 42 & 0.557089 & 0.746384 & 0.595347 & 0.336665 & 0.515549 & 0.718018 & 0.568262 & 0.385679 \\
+EXP\_6 & XGBoost & False & 42 & 0.557358 & 0.746564 & 0.599261 & 0.336345 & 0.524865 & 0.724475 & 0.574836 & 0.374579 \\
+EXP\_5 & XGBoost & False & 48 & 0.557835 & 0.746883 & 0.599812 & 0.335777 & 0.525439 & 0.724872 & 0.575070 & 0.373895 \\
+EXP\_0 & Linear Regression & False & 1 & 0.557944 & 0.746956 & 0.590770 & 0.335647 & 0.524021 & 0.723893 & 0.565839 & 0.375585 \\
+
+\end{longtable}
+\end{landscape}
+
+\subsection{Full Lag-Sensitivity Results}
+\label{app:full-lag-results}
+
+Table~\ref{tab:appendix-full-lag-results} presents the lag-sensitivity experiment results. 
+
+\begin{landscape}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{c l c c c c c c c c}
+\caption{Lag-sensitivity results ranked by validation MSE.}
+\label{tab:appendix-full-lag-results}\\
+
+\toprule
+\textbf{Lag} & \textbf{Model} & \textbf{Log} &
+\textbf{Val MSE} & \textbf{Val RMSE} & \textbf{Val MAE} &
+\textbf{Test MSE} & \textbf{Test RMSE} & \textbf{Test MAE} & \textbf{Test $R^2$} \\
+\midrule
+\endfirsthead
+
+\toprule
+\textbf{Lag} & \textbf{Model} & \textbf{Log} &
+\textbf{Val MSE} & \textbf{Val RMSE} & \textbf{Val MAE} &
+\textbf{Test MSE} & \textbf{Test RMSE} & \textbf{Test MAE} & \textbf{Test $R^2$} \\
+\midrule
+\endhead
+
+\midrule
+\multicolumn{10}{r}{\textit{Continued on next page}}\\
+\endfoot
+
+\bottomrule
+\endlastfoot
+
+1  & Linear Regression & False & 0.558979 & 0.747649 & 0.591573 & 0.525125 & 0.724655 & 0.566700 & 0.374268 \\
+1  & Ridge             & False & 0.558979 & 0.747649 & 0.591573 & 0.525125 & 0.724655 & 0.566701 & 0.374268 \\
+1  & Lasso             & False & 0.558979 & 0.747649 & 0.591574 & 0.525125 & 0.724655 & 0.566701 & 0.374269 \\
+1  & ElasticNet        & False & 0.558979 & 0.747649 & 0.591574 & 0.525125 & 0.724655 & 0.566701 & 0.374269 \\
+3  & Lasso             & False & 0.559083 & 0.747719 & 0.591571 & 0.526151 & 0.725363 & 0.566659 & 0.373046 \\
+3  & ElasticNet        & False & 0.559084 & 0.747719 & 0.591560 & 0.526215 & 0.725407 & 0.566667 & 0.372970 \\
+3  & Linear Regression & False & 0.559084 & 0.747720 & 0.591554 & 0.526243 & 0.725426 & 0.566670 & 0.372937 \\
+3  & Ridge             & False & 0.559085 & 0.747720 & 0.591554 & 0.526243 & 0.725426 & 0.566670 & 0.372937 \\
+14 & Lasso             & False & 0.559198 & 0.747795 & 0.591356 & 0.525082 & 0.724625 & 0.565880 & 0.374320 \\
+14 & ElasticNet        & False & 0.559203 & 0.747799 & 0.591415 & 0.525031 & 0.724590 & 0.565979 & 0.374381 \\
+14 & Linear Regression & False & 0.559225 & 0.747813 & 0.591362 & 0.525110 & 0.724645 & 0.565836 & 0.374287 \\
+14 & Ridge             & False & 0.559225 & 0.747813 & 0.591362 & 0.525110 & 0.724645 & 0.565836 & 0.374287 \\
+7  & Lasso             & False & 0.559252 & 0.747831 & 0.592748 & 0.524018 & 0.723891 & 0.566992 & 0.375588 \\
+7  & ElasticNet        & False & 0.559314 & 0.747873 & 0.592727 & 0.524001 & 0.723879 & 0.566912 & 0.375608 \\
+21 & Lasso             & False & 0.559467 & 0.747975 & 0.592698 & 0.524061 & 0.723920 & 0.566881 & 0.375537 \\
+21 & ElasticNet        & False & 0.559529 & 0.748017 & 0.592670 & 0.524065 & 0.723924 & 0.566818 & 0.375531 \\
+30 & Lasso             & False & 0.559636 & 0.748088 & 0.592797 & 0.524081 & 0.723935 & 0.566890 & 0.375512 \\
+21 & Linear Regression & False & 0.559642 & 0.748092 & 0.591830 & 0.524381 & 0.724141 & 0.565569 & 0.375156 \\
+21 & Ridge             & False & 0.559642 & 0.748092 & 0.591830 & 0.524381 & 0.724141 & 0.565569 & 0.375156 \\
+30 & ElasticNet        & False & 0.559734 & 0.748154 & 0.592791 & 0.524086 & 0.723938 & 0.566826 & 0.375506 \\
+7  & Linear Regression & False & 0.559951 & 0.748299 & 0.592119 & 0.523991 & 0.723872 & 0.565552 & 0.375620 \\
+7  & Ridge             & False & 0.559951 & 0.748299 & 0.592119 & 0.523991 & 0.723872 & 0.565552 & 0.375620 \\
+30 & Linear Regression & False & 0.560637 & 0.748757 & 0.592089 & 0.525674 & 0.725034 & 0.566209 & 0.373615 \\
+30 & Ridge             & False & 0.560637 & 0.748757 & 0.592089 & 0.525674 & 0.725034 & 0.566209 & 0.373615 \\
+1  & Linear Regression & True  & 0.575886 & 0.758872 & 0.587396 & 0.526975 & 0.725930 & 0.557166 & 0.372064 \\
+1  & Ridge             & True  & 0.575887 & 0.758872 & 0.587396 & 0.526975 & 0.725930 & 0.557166 & 0.372064 \\
+1  & ElasticNet        & True  & 0.575891 & 0.758875 & 0.587397 & 0.526974 & 0.725930 & 0.557169 & 0.372065 \\
+1  & Lasso             & True  & 0.575891 & 0.758875 & 0.587398 & 0.526974 & 0.725930 & 0.557170 & 0.372065 \\
+3  & Linear Regression & True  & 0.576108 & 0.759018 & 0.587728 & 0.528643 & 0.727079 & 0.557897 & 0.370076 \\
+3  & Ridge             & True  & 0.576108 & 0.759018 & 0.587728 & 0.528643 & 0.727079 & 0.557897 & 0.370076 \\
+
+\end{longtable}
+\end{landscape}
+
+
+
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}
